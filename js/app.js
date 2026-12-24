@@ -60,8 +60,8 @@ function toast(msg){ var t = $('#toast'); t.textContent = msg; t.hidden = false;
 /* ---------- users / session ---------- */
 var me = null;
 function isAdmin(){ return !!me && me.role === 'admin'; }
-var ADMIN_VIEWS = ['home','sale','products','packages','transfers','invoices','customers','reports','setup'];
-var STAFF_VIEWS = ['home','sale','products','invoices','customers'];
+var ADMIN_VIEWS = ['home','sale','products','packages','transfers','returns','invoices','customers','reports','setup'];
+var STAFF_VIEWS = ['home','sale','products','invoices','returns','customers'];
 function allowed(v){ return (isAdmin() ? ADMIN_VIEWS : STAFF_VIEWS).indexOf(v) > -1; }
 
 /* ---------- data ---------- */
@@ -69,7 +69,7 @@ function defaultSettings(){
   return {
     shopName:'SA Mobile Exercises', tagline:'Mobile & accessories', address:'Shop 12, Mobile Market, Dhaka', phone:'01700-000000', email:'',
     currency:'৳', logoOn:true,
-    invoicePrefix:'SA-', nextNo:1001, taxPct:0, footer:'Thank you for shopping with us!', terms:'Goods once sold are not returnable. Warranty as per product card.',
+    openingCash:0, invoicePrefix:'SA-', nextNo:1001, taxPct:0, footer:'Thank you for shopping with us!', terms:'Goods once sold are not returnable. Warranty as per product card.',
     payments:['Cash','bKash','Nagad','Card'],
     paper:'a4', copies:'both', signatures:true,
     lowStock:5, expiryDays:30, codePrefix:'P-', autoEntry:true, branches:['Uttara branch','Mirpur branch'], categories:['Charger','Cable','Earphone','Power bank','Cover & glass','Speaker','Memory','Others'],
@@ -90,6 +90,8 @@ function migrate(o){
   o.products.forEach(function(p){ var m = String(p.code || '').match(/(\d+)$/); if(m && String(p.code).indexOf(pre) === 0) mx = Math.max(mx, parseInt(m[1], 10)); });
   o.products.forEach(function(p){ if(!p.code){ mx++; p.code = pre + code4(mx); } });
   if(!o.packages) o.packages = o.demo ? samplePackages(o.products) : [];
+  if(!o.returns) o.returns = [];
+  if(!o.expenses) o.expenses = [];
   if(!o.transfers) o.transfers = o.demo ? sampleTransfers(o.products) : [];
   return o;
 }
@@ -169,6 +171,7 @@ var IC = {
   users:'<circle cx="9" cy="8" r="3.5"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 4.5a3.5 3.5 0 0 1 0 7M22 21c0-3-1.5-4.8-4-5.5"/>',
   chart:'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
   pack:'<path d="M20 12v9H4v-9M2 7h20v5H2zM12 21V7M12 7c-2 0-4-1-4-3s3-2 4 3zM12 7c2 0 4-1 4-3s-3-2-4 3z"/>',
+  ret:'<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
   xfer:'<path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/>',
   set:'<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   more:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'
@@ -178,6 +181,7 @@ var VIEWS = [
   {id:'sale', label:'New sale', short:'Sale', ic:'sale'},
   {id:'products', label:'Products', short:'Products', ic:'box'},
   {id:'packages', label:'Packages', short:'Packages', ic:'pack'},
+  {id:'returns', label:'Return & exchange', short:'Returns', ic:'ret'},
   {id:'transfers', label:'Transfer & receive', short:'Transfer', ic:'xfer'},
   {id:'invoices', label:'Invoices', short:'Invoices', ic:'doc'},
   {id:'customers', label:'Customers', short:'Customers', ic:'users'},
@@ -260,23 +264,29 @@ function route(){
   if(!VIEWS.some(function(v){ return v.id===h; }) || !allowed(h)) h = 'home';
   current = h;
   document.querySelectorAll('[data-v]').forEach(function(a){ a.classList.toggle('on', a.dataset.v === h); });
-  var mb = $('#moreBtn'); if(mb) mb.classList.toggle('on', ['packages','transfers','customers','reports','setup'].indexOf(h) > -1);
+  var mb = $('#moreBtn'); if(mb) mb.classList.toggle('on', ['packages','transfers','returns','customers','reports','setup'].indexOf(h) > -1);
   var v = VIEWS.filter(function(x){ return x.id===h; })[0];
   $('#pageTitle').textContent = v.label;
   var acts = $('#pageActs'); acts.innerHTML = '';
   if(h==='home') acts.innerHTML = '<button class="btn" data-a="priceCheck">Price check</button><button class="btn pri" data-a="newEntry">+ New customer</button>';
   if(h==='products') acts.innerHTML = '<button class="btn" data-a="plPreview">Print preview</button>' + (isAdmin() ? '<button class="btn pri" data-a="addProduct">+ Add product</button>' : '');
   if(h==='packages') acts.innerHTML = '<button class="btn pri" data-a="addPkg">+ New package</button>';
+  if(h==='returns') acts.innerHTML = '<button class="btn pri" data-a="rtNew">+ Return / Exchange</button>';
   if(h==='transfers') acts.innerHTML = '<button class="btn" data-a="xfIn">+ Receive goods</button><button class="btn pri" data-a="xfOut">+ Transfer out</button>';
   if(h==='invoices') acts.innerHTML = '<a class="btn pri" href="#sale" style="text-decoration:none;display:inline-flex;align-items:center">+ New sale</a>';
   if(h==='customers') acts.innerHTML = '<button class="btn pri" data-a="addCustomer">+ Add customer</button>';
   if(h==='sale') acts.innerHTML = draft.editing ? '<button class="btn" data-a="cancelEdit">Cancel edit</button>' : '<button class="btn" data-a="priceCheck">Price check</button><button class="btn" data-a="newEntry">+ New customer</button>';
-  ({home:renderHome, sale:renderSale, products:renderProducts, packages:renderPackages, transfers:renderTransfers, invoices:renderInvoices, customers:renderCustomers, reports:renderReports, setup:renderSetup})[h]();
+  ({home:renderHome, sale:renderSale, products:renderProducts, packages:renderPackages, transfers:renderTransfers, returns:renderReturns, invoices:renderInvoices, customers:renderCustomers, reports:renderReports, setup:renderSetup})[h]();
   window.scrollTo(0,0);
 }
 
 /* dashboard */
 function stats(){
+  var o = stats0(), tdy = todayStr(), mon = tdy.slice(0,7);
+  state.returns.forEach(function(x){ var g = rtGross(x), pr = rtProfit(x); if(x.date === tdy){ o.today += g; o.todayProfit += pr; } if(x.date.slice(0,7) === mon){ o.month += g; o.profit += pr; } });
+  return o;
+}
+function stats0(){
   var s = state.settings, t = todayStr(), m = t.slice(0,7);
   var o = {today:0, todayProfit:0, cntToday:0, month:0, profit:0, due:0, stock:0, units:0, low:0, buyToday:0, expN:0, expired:0};
   state.invoices.forEach(function(inv){
@@ -660,18 +670,18 @@ function previewInvoice(no){
     '<label class="fld"><span>Paper</span><select data-p="paper"><option value="a4"' + (s.paper==='a4'?' selected':'') + '>A4 / Letter</option><option value="p80"' + (s.paper==='p80'?' selected':'') + '>80mm receipt</option></select></label></div>' +
     '<div class="pvnote">This is the print preview. The Print button works in the final software; this demo cannot open the print dialog.</div>' +
     '<div class="pvbox print-area" id="pvbox">' + docs + '</div>' + cost +
-    '<div class="foot">' + (isAdmin() ? '<button class="btn" data-a="editInv" data-no="' + esc(inv.no) + '">Edit invoice</button>' : '') + '<button class="btn pri" data-a="closeModal">Close</button></div>', true, 'preview');
+    '<div class="foot">' + (isAdmin() ? '<button class="btn" data-a="editInv" data-no="' + esc(inv.no) + '">Edit invoice</button>' : '') + '<button class="btn" data-a="rtFromInv" data-no="' + esc(inv.no) + '">Return / exchange</button>' + '<button class="btn pri" data-a="closeModal">Close</button></div>', true, 'preview');
 }
 
 /* reports */
 function renderReports(){
   if(!rp.from){ var t = todayStr(); rp.from = t.slice(0,8) + '01'; rp.to = t; }
   if(!rp.days) rp.days = state.settings.expiryDays;
-  view.innerHTML = '<div class="toolbar" style="gap:6px">' + [['daily','Daily buy & sell'],['profit','Profit & cost'],['stock','Stock'],['expiry','Expiry'],['short','Shortage']].map(function(x){ return '<button class="chip' + (rp.tab===x[0]?' on':'') + '" data-a="rpTab" data-t="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
+  view.innerHTML = '<div class="toolbar" style="gap:6px">' + [['daily','Daily buy & sell'],['profit','Profit & cost'],['cash','Cash & money'],['stock','Stock'],['expiry','Expiry'],['short','Shortage']].map(function(x){ return '<button class="chip' + (rp.tab===x[0]?' on':'') + '" data-a="rpTab" data-t="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
     '<button class="btn" data-a="rpPrint" style="margin-left:auto">Print preview</button><button class="btn" data-a="rpCopy">Copy report</button></div><div id="rbody"></div>';
   fillReport();
 }
-function fillReport(){ var b = $('#rbody'); if(b) b.innerHTML = ({daily:rDaily, profit:rProfit, stock:rStock, expiry:rExpiry, short:rShort})[rp.tab](); }
+function fillReport(){ var b = $('#rbody'); if(b) b.innerHTML = ({daily:rDaily, profit:rProfit, cash:rCash, stock:rStock, expiry:rExpiry, short:rShort})[rp.tab](); }
 function dailyRows(from, to){
   var map = {};
   function row(d){ return map[d] || (map[d] = {date:d, bills:0, gross:0, sold:0, cost:0, disc:0, paid:0, due:0, bought:0, profit:0}); }
@@ -679,6 +689,7 @@ function dailyRows(from, to){
     if(inv.date < from || inv.date > to) return;
     var r = row(inv.date); r.bills++; r.gross += invGross(inv); r.sold += inv.total; r.cost += invCost(inv); r.disc += inv.discount||0; r.paid += inv.paid; r.due += Math.max(0, inv.total - inv.paid);
   });
+  state.returns.forEach(function(x){ if(x.date < from || x.date > to) return; var r = row(x.date), g = rtGross(x); r.gross += g; r.sold += g; r.cost += rtCost(x); r.paid += rtCash(x); });
   state.purchases.forEach(function(u){ if(u.date < from || u.date > to) return; row(u.date).bought += u.qty*u.buy; });
   return Object.keys(map).map(function(k){ var r = map[k]; r.profit = r2(r.gross - r.cost - r.disc); return r; }).sort(function(a,b){ return b.date.localeCompare(a.date); });
 }
@@ -691,7 +702,7 @@ function rDaily(){
   h += '<div class="tblw"><table class="tbl"><thead><tr><th>Date</th><th class="r">Bills</th><th class="r">Sold</th><th class="r">Bought</th><th class="r">Profit</th><th class="r">Due</th></tr></thead><tbody>' +
     (rows.map(function(r){ return '<tr class="click" data-a="dayDetail" data-d="' + r.date + '"><td>' + niceDate(r.date) + '<span class="sub">' + wday(r.date) + ', tap for details</span></td><td class="r num">' + r.bills + '</td><td class="r num">' + n2(r.sold) + '</td><td class="r num">' + n2(r.bought) + '</td><td class="r num">' + n2(r.profit) + '</td><td class="r num">' + n2(r.due) + '</td></tr>'; }).join('') || '<tr><td colspan="6" class="empty">No sales or purchases in this period.</td></tr>') +
     '</tbody><tfoot><tr><td>Total</td><td class="r num">' + T.bills + '</td><td class="r num">' + n2(T.sold) + '</td><td class="r num">' + n2(T.bought) + '</td><td class="r num">' + n2(T.profit) + '</td><td class="r num">' + n2(T.due) + '</td></tr></tfoot></table></div>';
-  return h;
+  return h + rtReportBox(rp.from, rp.to);
 }
 function dayModal(d){
   var items = {}, bills = 0, T = {gross:0, sold:0, cost:0, disc:0, paid:0, due:0, bought:0};
@@ -700,6 +711,7 @@ function dayModal(d){
     bills++; T.gross += invGross(inv); T.sold += inv.total; T.cost += invCost(inv); T.disc += inv.discount||0; T.paid += inv.paid; T.due += Math.max(0, inv.total - inv.paid);
     inv.items.forEach(function(it){ var a = items[it.name] || (items[it.name] = {qty:0, sell:0, cost:0}); a.qty += it.qty; a.sell += it.qty*it.price; a.cost += it.qty*(it.buy||0); });
   });
+  state.returns.forEach(function(x){ if(x.date !== d) return; var g = rtGross(x); T.gross += g; T.sold += g; T.cost += rtCost(x); T.paid += rtCash(x); });
   var pur = state.purchases.filter(function(u){ return u.date === d; });
   pur.forEach(function(u){ T.bought += u.qty*u.buy; });
   var profit = r2(T.gross - T.cost - T.disc);
@@ -708,6 +720,7 @@ function dayModal(d){
     '<div class="sumgrid"><div><small>Sold (sell)</small><b>' + money(T.sold) + '</b></div><div><small>Buy cost of items sold</small><b>' + money(T.cost) + '</b></div><div><small>Profit</small><b>' + money(profit) + '</b></div><div><small>Stock purchased (buy)</small><b>' + money(T.bought) + '</b></div><div><small>Collected</small><b>' + money(T.paid) + '</b></div><div><small>Collected minus purchase</small><b>' + money(T.paid - T.bought) + '</b></div></div>' +
     '<h3>Items sold (' + bills + ' bill' + (bills===1?'':'s') + ')</h3><div class="tblw"><table class="tbl" style="min-width:440px"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Buy</th><th class="r">Sold</th><th class="r">Profit</th></tr></thead><tbody>' +
     (names.map(function(n){ var a = items[n]; return '<tr><td>' + esc(n) + '</td><td class="r num">' + a.qty + '</td><td class="r num">' + n2(a.cost) + '</td><td class="r num">' + n2(a.sell) + '</td><td class="r num">' + n2(a.sell - a.cost) + '</td></tr>'; }).join('') || '<tr><td colspan="5" class="empty">No sales.</td></tr>') + '</tbody></table></div>' +
+    rtReportBox(d, d) +
     '<h3 style="margin-top:14px">Stock purchased</h3><div class="tblw"><table class="tbl" style="min-width:440px"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Buy price</th><th class="r">Amount</th></tr></thead><tbody>' +
     (pur.map(function(u){ return '<tr><td>' + esc(u.name) + (u.supplier ? '<span class="sub">' + esc(u.supplier) + '</span>' : '') + '</td><td class="r num">' + u.qty + '</td><td class="r num">' + n2(u.buy) + '</td><td class="r num">' + n2(u.qty*u.buy) + '</td></tr>'; }).join('') || '<tr><td colspan="4" class="empty">No purchases.</td></tr>') + '</tbody></table></div>' +
     '<div class="foot"><button class="btn pri" data-a="closeModal">Close</button></div>', true);
@@ -723,6 +736,12 @@ function rProfit(){
     T.sold += inv.total; T.cost += invCost(inv); T.disc += inv.discount || 0; T.profit += invProfit(inv);
     inv.items.forEach(function(it){ var a = byp[it.name] || (byp[it.name] = {qty:0, sell:0, cost:0}); a.qty += it.qty; a.sell += it.qty * it.price; a.cost += it.qty * (it.buy || 0); });
   });
+  state.returns.forEach(function(x){
+    if(x.date < rp.from || x.date > rp.to) return;
+    var g = rtGross(x), c = rtCost(x); T.sold += g; T.cost += c; T.profit += g - c;
+    (x.ret || []).forEach(function(it){ var a = byp[it.name] || (byp[it.name] = {qty:0, sell:0, cost:0}); a.qty -= it.qty; a.sell -= it.qty * it.price; if(it.restock) a.cost -= it.qty * (it.buy || 0); });
+    (x.take || []).forEach(function(it){ var a = byp[it.name] || (byp[it.name] = {qty:0, sell:0, cost:0}); a.qty += it.qty; a.sell += it.qty * it.price; a.cost += it.qty * (it.buy || 0); });
+  });
   var names = Object.keys(byp).sort(function(a, b){ return (byp[b].sell - byp[b].cost) - (byp[a].sell - byp[a].cost); });
   return rpRange() +
     '<div class="sumgrid"><div><small>Sold, after discount</small><b>' + money(T.sold) + '</b></div><div><small>Buy cost of items sold</small><b>' + money(T.cost) + '</b></div><div><small>Discount given</small><b>' + money(T.disc) + '</b></div><div><small>Profit</small><b>' + money(T.profit) + '</b></div></div>' +
@@ -731,7 +750,7 @@ function rProfit(){
     '</tbody></table></div>' +
     '<h3 style="margin-top:14px">By invoice <span class="meta">(tap a row for the lines)</span></h3><div class="tblw"><table class="tbl"><thead><tr><th>Invoice</th><th class="r">Sold</th><th class="r">Buy cost</th><th class="r">Profit</th></tr></thead><tbody>' +
     (list.map(function(i){ return '<tr class="click" data-a="invCostView" data-no="' + esc(i.no) + '"><td>' + esc(i.no) + '<span class="sub">' + niceDate(i.date) + ' · ' + esc(i.customer || 'Walk-in customer') + '</span></td><td class="r num">' + n2(i.total) + '</td><td class="r num">' + n2(invCost(i)) + '</td><td class="r num">' + n2(invProfit(i)) + '</td></tr>'; }).join('') || '<tr><td colspan="4" class="empty">No invoices in this period.</td></tr>') +
-    '</tbody><tfoot><tr><td>Total</td><td class="r num">' + n2(T.sold) + '</td><td class="r num">' + n2(T.cost) + '</td><td class="r num">' + n2(T.profit) + '</td></tr></tfoot></table></div>';
+    '</tbody><tfoot><tr><td>Total</td><td class="r num">' + n2(T.sold) + '</td><td class="r num">' + n2(T.cost) + '</td><td class="r num">' + n2(T.profit) + '</td></tr></tfoot></table></div>' + rtReportBox(rp.from, rp.to);
 }
 function rStock(){
   var list = state.products.filter(function(p){
@@ -855,7 +874,7 @@ function userList(){
 }
 function renderSetup(){
   view.innerHTML = '<div class="grid" style="max-width:820px">' +
-    '<div class="card"><h2>Shop details</h2><div class="form">' + fld('shopName','Shop name') + fld('tagline','Tagline') + fld('address','Address') + fld('phone','Phone') + fld('email','Email (optional)','email') + fld('currency','Currency symbol') + '</div>' + tog('logoOn','Show logo on invoices') + '</div>' +
+    '<div class="card"><h2>Shop details</h2><div class="form">' + fld('shopName','Shop name') + fld('tagline','Tagline') + fld('address','Address') + fld('phone','Phone') + fld('email','Email (optional)','email') + fld('currency','Currency symbol') + fld('openingCash','Cash in hand when you started','number','Used in the Cash & money report') + '</div>' + tog('logoOn','Show logo on invoices') + '</div>' +
     '<div class="card"><h2>Users and login</h2><p class="meta" style="margin-top:0">Admin sees everything. Staff can sell, look up customers and view invoices, but cannot see buy prices or profit, and cannot edit or delete.</p><div class="list" id="userList">' + userList() + '</div><div style="margin-top:12px"><button class="btn" data-a="addUser">+ Add user</button></div></div>' +
     '<div class="card"><h2>Invoice</h2><div class="form">' + fld('invoicePrefix','Invoice prefix','text','Example: SA-') + fld('nextNo','Next invoice number','number','Used for the next sale you save') + fld('taxPct','VAT / tax %','number','0 turns tax off') + fld('footer','Footer message') + fld('terms','Terms printed on invoice','area') + '</div>' + tog('autoEntry','Show the new customer entry when the software opens and after each bill') + '<div style="margin-top:14px">' + listEd('payments') + '</div></div>' +
     '<div class="card"><h2>Print</h2><div class="form">' + sel('paper','Paper size',[['a4','A4 / Letter'],['p80','80mm receipt']]) + sel('copies','Copies per invoice',[['both','Customer + shop copy'],['customer','Customer copy only'],['shop','Shop copy only']]) + '</div>' + tog('signatures','Show signature lines (A4 only)') + '</div>' +
@@ -1037,6 +1056,243 @@ function previewTransfer(id){
     '<div class="pvbox print-area">' + docs + '</div><div class="foot"><button class="btn" data-a="editTr" data-id="' + x.id + '">Edit</button><button class="btn pri" data-a="closeModal">Close</button></div>', true, 'challan');
 }
 
+/* ---------- returns and exchanges ---------- */
+var rt = null, rtf = 'all', rtq = '', previewRt = null, rco = {copies:'both'};
+function getRt(id){ for(var i = 0; i < state.returns.length; i++) if(state.returns[i].id === id) return state.returns[i]; return null; }
+function rtNoFrom(list){ var mx = 0; list.forEach(function(x){ var m = parseInt(String(x.no).replace(/\D/g, ''), 10); if(m > mx) mx = m; }); return 'RT-' + code4(mx + 1); }
+function rtRetAmt(x){ return (x.ret || []).reduce(function(a, i){ return a + i.qty * i.price; }, 0); }
+function rtTakeAmt(x){ return (x.take || []).reduce(function(a, i){ return a + i.qty * i.price; }, 0); }
+function rtGross(x){ return r2(rtTakeAmt(x) - rtRetAmt(x)); }
+function rtCost(x){
+  var c = 0;
+  (x.take || []).forEach(function(i){ c += i.qty * (i.buy || 0); });
+  (x.ret || []).forEach(function(i){ if(i.restock) c -= i.qty * (i.buy || 0); });
+  return r2(c);
+}
+function rtProfit(x){ return r2(rtGross(x) - rtCost(x)); }
+function rtCash(x){ return typeof x.cash === 'number' ? x.cash : rtGross(x); }
+function rtKey(i){ return i.pid || ('n:' + i.name); }
+function rtDone(invNo, key, skipId){
+  var q = 0;
+  state.returns.forEach(function(x){ if(x.id === skipId || x.invNo !== invNo) return; (x.ret || []).forEach(function(i){ if(rtKey(i) === key) q += i.qty; }); });
+  return q;
+}
+function rtDelta(x){
+  var m = {};
+  (x.ret || []).forEach(function(i){ if(i.pid && i.restock) m[i.pid] = (m[i.pid] || 0) + i.qty; });
+  (x.take || []).forEach(function(i){ if(i.pid) m[i.pid] = (m[i.pid] || 0) - i.qty; });
+  return m;
+}
+function rtShort(old, rec){
+  var o = old ? rtDelta(old) : {}, n = rtDelta(rec), bad = null;
+  Object.keys(n).concat(Object.keys(o)).forEach(function(pid){
+    var p = getProd(pid); if(!p || bad) return;
+    if(p.stock - (o[pid] || 0) + (n[pid] || 0) < 0) bad = p;
+  });
+  return bad;
+}
+function rtApply(x, sign){
+  var m = rtDelta(x);
+  Object.keys(m).forEach(function(pid){ var p = getProd(pid); if(p) p.stock = Math.max(0, p.stock + sign * m[pid]); });
+}
+function rtFindInv(v){
+  v = String(v || '').trim().toLowerCase(); if(!v) return null;
+  var hit = null;
+  state.invoices.forEach(function(i){ if(!hit && String(i.no).toLowerCase() === v) hit = i; });
+  if(!hit && /^\d+$/.test(v)) state.invoices.forEach(function(i){ if(!hit && String(i.no).replace(/\D/g, '') === v) hit = i; });
+  return hit;
+}
+function rtLineMax(it){
+  if(!rt.invNo) return Infinity;
+  var inv = getInv(rt.invNo); if(!inv) return Infinity;
+  var sold = null;
+  inv.items.forEach(function(x){ if(rtKey(x) === rtKey(it)) sold = (sold || 0) + x.qty; });
+  return sold === null ? Infinity : sold - rtDone(rt.invNo, rtKey(it), rt.id);
+}
+function rtOpen(type, id, invNo){
+  var x = id ? getRt(id) : null, m = state.settings.payments[0] || 'Cash';
+  rt = x ? {id:x.id, type:x.type, invNo:x.invNo || '', customer:x.customer || '', phone:x.phone || '', date:x.date, note:x.note || '', method:x.method || m, cash:x.cash,
+            ret:x.ret.map(function(i){ return Object.assign({}, i); }), take:(x.take || []).map(function(i){ return Object.assign({}, i); })}
+         : {id:null, type:type || 'return', invNo:'', customer:'', phone:'', date:todayStr(), note:'', method:m, cash:null, ret:[], take:[]};
+  if(!x && invNo){ var inv = getInv(invNo); if(inv){ rt.invNo = inv.no; rt.customer = inv.customer || ''; rt.phone = inv.phone || ''; } }
+  renderRt();
+}
+function rtTotText(){
+  var r = rtRetAmt(rt), t = rt.type === 'exchange' ? rtTakeAmt(rt) : 0, n = r2(t - r);
+  return 'Returned ' + money(r) + (rt.type === 'exchange' ? ' · New items ' + money(t) : '') + ' · ' + (n > 0 ? 'Customer pays ' + money(n) : n < 0 ? 'Refund to customer ' + money(-n) : (rt.type === 'exchange' ? 'Even exchange, nothing to pay' : 'Nothing to refund'));
+}
+function rtLine(it, i, list){
+  var ret = list === 'ret', mx = ret ? rtLineMax(it) : Infinity;
+  return '<div class="cart"><div class="nm">' + esc(it.name) + '<br><span class="meta">' + esc(it.code || '') + (mx !== Infinity ? ' · can return up to ' + mx : '') + '</span></div><button class="btn sm bad" data-a="rtRm" data-l="' + list + '" data-i="' + i + '">Remove</button>' +
+    '<div class="ctrl"><label class="fld" style="flex-direction:row;align-items:center;gap:6px"><span>Qty</span><input style="width:80px" data-rt="qty" data-l="' + list + '" data-i="' + i + '" type="number" min="1" step="1" inputmode="numeric" value="' + it.qty + '"></label>' +
+    '<label class="fld" style="flex-direction:row;align-items:center;gap:6px"><span>Price (' + esc(state.settings.currency) + ')</span><input style="width:110px" data-rt="price" data-l="' + list + '" data-i="' + i + '" type="number" min="0" step="any" inputmode="decimal" value="' + (it.price || 0) + '"></label>' +
+    (ret && it.pid ? '<label class="fld" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" data-rt="restock" data-i="' + i + '"' + (it.restock ? ' checked' : '') + '><span>Put back in stock</span></label>' : '') + '</div></div>';
+}
+function renderRt(){
+  var ex = rt.type === 'exchange', s = state.settings, inv = rt.invNo ? getInv(rt.invNo) : null;
+  var plist = state.products.slice().sort(function(a, b){ return String(a.code).localeCompare(String(b.code)); }).map(function(p){ return '<option value="' + esc(p.code + ' · ' + p.name) + '"></option>'; }).join('');
+  var invItems = inv ? inv.items.map(function(it, i){
+    var done = rtDone(inv.no, rtKey(it), rt.id), cur = 0; rt.ret.forEach(function(r){ if(rtKey(r) === rtKey(it)) cur += r.qty; });
+    return '<div class="row"><div class="main1"><strong>' + esc(it.name) + '</strong><span class="meta">Sold ' + it.qty + ' at ' + n2(it.price) + (done ? ' · already returned ' + done : '') + '</span></div><div class="acts2"><button class="btn sm" data-a="rtAddInv" data-i="' + i + '">Return this</button></div></div>';
+  }).join('') : '';
+  modal('<h2>' + (rt.id ? 'Edit ' : '') + (ex ? 'Exchange' : 'Return') + '</h2>' +
+    '<div class="toolbar" style="gap:6px"><button class="chip' + (ex ? '' : ' on') + '" data-a="rtType" data-t="return">Return (money back)</button><button class="chip' + (ex ? ' on' : '') + '" data-a="rtType" data-t="exchange">Exchange (take another product)</button></div>' +
+    '<p class="meta" style="margin-top:0">' + (ex ? 'The returned item goes back into stock and the new item comes out of stock when you save.' : 'The returned item goes back into stock when you save, unless you untick it (for example a damaged piece).') + '</p>' +
+    '<div class="form"><label class="fld"><span>Invoice number (optional)</span><div style="display:flex;gap:8px"><input data-rt="invNo" value="' + esc(rt.invNo) + '" placeholder="e.g. ' + esc(s.invoicePrefix) + '1001"><button class="btn" data-a="rtLoadInv">Find</button></div></label>' +
+    '<label class="fld"><span>Date</span><input data-rt="date" type="date" value="' + rt.date + '"></label>' +
+    '<label class="fld"><span>Customer name</span><input data-rt="customer" value="' + esc(rt.customer) + '"></label>' +
+    '<label class="fld"><span>Phone</span><input data-rt="phone" type="tel" value="' + esc(rt.phone) + '"></label></div>' +
+    '<h3 style="margin-top:14px">Item coming back</h3>' +
+    (inv ? '<div class="list" style="margin-bottom:8px">' + invItems + '</div>' : '') +
+    (rt.ret.map(function(it, i){ return rtLine(it, i, 'ret'); }).join('') || '<div class="empty">' + (inv ? 'Tap “Return this” above, or add by product ID below.' : 'Type a product ID below, or enter an invoice number above.') + '</div>') +
+    '<div class="fld" style="margin-top:10px"><span>Add returned product by ID or name</span><div style="display:flex;gap:8px"><input id="rtPickR" list="rtList" placeholder="e.g. P-0003" autocomplete="off"><button class="btn" data-a="rtAddRet">Add</button></div></div>' +
+    (ex ? '<h3 style="margin-top:14px">New item given</h3>' +
+      (rt.take.map(function(it, i){ return rtLine(it, i, 'take'); }).join('') || '<div class="empty">Add the product the customer is taking.</div>') +
+      '<div class="fld" style="margin-top:10px"><span>Add new product by ID or name</span><div style="display:flex;gap:8px"><input id="rtPickT" list="rtList" placeholder="e.g. P-0005" autocomplete="off"><button class="btn" data-a="rtAddTake">Add</button></div></div>' : '') +
+    '<datalist id="rtList">' + plist + '</datalist>' +
+    '<div class="meta num" id="rtTot" style="margin-top:12px;font-weight:600">' + rtTotText() + '</div>' +
+    '<div class="form" style="margin-top:10px"><label class="fld"><span>Cash settled now (leave empty for the full amount)</span><input data-rt="cash" type="number" min="0" step="any" inputmode="decimal" value="' + (typeof rt.cash === 'number' ? Math.abs(rt.cash) : '') + '"></label>' +
+    '<label class="fld"><span>Method</span><select data-rt="method">' + s.payments.map(function(p){ return '<option' + (rt.method === p ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></label></div>' +
+    '<label class="fld" style="margin-top:10px"><span>Reason / note (optional)</span><input data-rt="note" value="' + esc(rt.note) + '" placeholder="e.g. not working, wrong colour"></label>' +
+    '<div class="foot"><button class="btn" data-a="closeModal">Cancel</button><button class="btn pri" data-a="rtSave">Save and print slip</button></div>', true, 'rt');
+}
+function rtAdd(list, p, price, buy, restock){
+  var arr = rt[list], ex = null;
+  arr.forEach(function(i){ if(p.pid ? i.pid === p.pid : i.name === p.name) ex = i; });
+  if(ex) ex.qty++; else arr.push({pid:p.pid, code:p.code || '', name:p.name, qty:1, price:price, buy:buy || 0, restock:restock});
+  var last = ex || arr[arr.length - 1];
+  if(list === 'ret' && last.qty > rtLineMax(last)){ last.qty--; if(!ex) arr.pop(); toast('Already returned the full quantity'); return false; }
+  var bad = rtShort(rt.id ? getRt(rt.id) : null, {ret:rt.ret, take:rt.type === 'exchange' ? rt.take : []});
+  if(bad){ if(ex) ex.qty--; else arr.pop(); toast('No more stock for ' + bad.name); return false; }
+  return true;
+}
+function rtSave(){
+  var ex = rt.type === 'exchange';
+  if(!rt.ret.length){ toast('Add the item coming back'); return; }
+  if(ex && !rt.take.length){ toast('Add the new item given'); return; }
+  if(rt.ret.concat(ex ? rt.take : []).some(function(i){ return !(i.qty > 0); })){ toast('Every item needs a quantity'); return; }
+  var over = rt.ret.filter(function(i){ return i.qty > rtLineMax(i); })[0];
+  if(over){ toast('Only ' + rtLineMax(over) + ' of ' + over.name + ' can be returned on this invoice'); return; }
+  var old = rt.id ? getRt(rt.id) : null;
+  var rec = {id:old ? old.id : nextId('r', state.returns), no:old ? old.no : rtNoFrom(state.returns), type:rt.type, invNo:rt.invNo, customer:rt.customer.trim(), phone:digits(rt.phone), date:rt.date || todayStr(), time:old ? old.time : nowTime(),
+    ret:rt.ret.map(function(i){ return {pid:i.pid, code:i.code, name:i.name, qty:i.qty, price:i.price || 0, buy:i.buy || 0, restock:!!(i.pid && i.restock)}; }),
+    take:ex ? rt.take.map(function(i){ return {pid:i.pid, code:i.code, name:i.name, qty:i.qty, price:i.price || 0, buy:i.buy || 0}; }) : [],
+    method:rt.method, note:rt.note.trim(), by:old ? old.by : me.name};
+  var net = rtGross(rec);
+  rec.cash = typeof rt.cash === 'number' ? (net < 0 ? -1 : 1) * Math.abs(rt.cash) : net;
+  var bad = rtShort(old, rec);
+  if(bad){ toast(bad.name + ' is already sold, so the stock cannot be changed this way'); return; }
+  if(old){ rtApply(old, -1); state.returns[state.returns.indexOf(old)] = rec; } else state.returns.push(rec);
+  rtApply(rec, 1);
+  persist(); closeModal(); rt = null;
+  if(current === 'returns') fillReturns();
+  toast('Saved. Stock updated');
+  previewReturn(rec.id);
+}
+function renderReturns(){
+  view.innerHTML = '<p class="meta" style="margin-top:0">When a customer brings a product back for a refund, or changes it for another product. Stock and reports update by themselves.</p>' +
+    '<div class="toolbar"><input id="rtq" type="search" placeholder="Find by number, name, phone or invoice" value="' + esc(rtq) + '" inputmode="search">' +
+    [['all','All'],['return','Returns'],['exchange','Exchanges']].map(function(x){ return '<button class="chip' + (rtf === x[0] ? ' on' : '') + '" data-a="rtTab" data-t="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
+    '</div><div class="card"><div class="list" id="rtlist"></div></div>';
+  fillReturns();
+}
+function fillReturns(){
+  var q = rtq.trim().toLowerCase();
+  var list = state.returns.filter(function(x){
+    if(rtf !== 'all' && x.type !== rtf) return false;
+    return !q || (x.no + ' ' + (x.customer || '') + ' ' + (x.phone || '') + ' ' + (x.invNo || '')).toLowerCase().indexOf(q) > -1;
+  }).sort(function(a, b){ return (b.date + b.time + b.no).localeCompare(a.date + a.time + a.no); });
+  $('#rtlist').innerHTML = list.map(function(x){
+    var n = rtGross(x), ex = x.type === 'exchange';
+    return '<div class="row"><div class="main1"><strong>' + esc(x.no) + ' · ' + esc(x.customer || 'Walk-in customer') + '</strong><span class="meta">' + niceDate(x.date) + ' ' + esc(x.time) + (x.invNo ? ' · Invoice ' + esc(x.invNo) : '') + ' · ' +
+      x.ret.map(function(i){ return esc(i.name) + ' ×' + i.qty; }).join(', ') + (ex ? ' → ' + x.take.map(function(i){ return esc(i.name) + ' ×' + i.qty; }).join(', ') : '') + (x.note ? ' · ' + esc(x.note) : '') + '</span></div>' +
+      '<div class="end">' + (ex ? '<span class="pill warn">Exchange</span>' : '<span class="pill bad">Return</span>') + '<span class="num">' + (n > 0 ? 'Paid ' + money(n) : n < 0 ? 'Refund ' + money(-n) : 'Even') + '</span></div>' +
+      '<div class="acts2"><button class="btn sm" data-a="viewRt" data-id="' + x.id + '">Slip</button>' + (isAdmin() ? '<button class="btn sm" data-a="editRt" data-id="' + x.id + '">Edit</button><button class="btn sm bad" data-a="delRt" data-id="' + x.id + '">Delete</button>' : '') + '</div></div>';
+  }).join('') || '<div class="empty">No return or exchange yet. Use the button at the top.</div>';
+}
+function rtReportBox(from, to){
+  var list = state.returns.filter(function(x){ return x.date >= from && x.date <= to; }).sort(function(a, b){ return (b.date + b.time).localeCompare(a.date + a.time); });
+  if(!list.length) return '';
+  var net = 0; list.forEach(function(x){ net += rtGross(x); });
+  return '<h3 style="margin-top:14px">Returns and exchanges <span class="meta">(net ' + money(net) + ', already counted above)</span></h3><div class="tblw"><table class="tbl" style="min-width:440px"><thead><tr><th>No.</th><th>Type</th><th class="r">Net</th></tr></thead><tbody>' +
+    list.map(function(x){ return '<tr><td>' + esc(x.no) + '<span class="sub">' + niceDate(x.date) + ' · ' + esc(x.customer || 'Walk-in customer') + '</span></td><td>' + (x.type === 'exchange' ? 'Exchange' : 'Return') + '</td><td class="r num">' + n2(rtGross(x)) + '</td></tr>'; }).join('') +
+    '</tbody></table></div>';
+}
+function paperReturn(x, label){
+  var s = state.settings, ex = x.type === 'exchange', p80 = s.paper === 'p80', n = rtGross(x), cash = rtCash(x);
+  function tbl(list){ return '<table><thead><tr><th>#</th><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Total</th></tr></thead><tbody>' + list.map(function(i, k){ return '<tr><td>' + (k + 1) + '</td><td>' + esc(i.name) + '</td><td class="r">' + i.qty + '</td><td class="r">' + n2(i.price) + '</td><td class="r">' + n2(i.qty * i.price) + '</td></tr>'; }).join('') + '</tbody></table>'; }
+  return '<div class="paper ' + (p80 ? 'p80' : 'a4') + '"><span class="tag">' + label + '</span>' +
+    '<div class="ph">' + (s.logoOn ? '<img src="' + LOGO + '" alt="">' : '') + '<div><h3>' + esc(s.shopName) + '</h3><small>' + esc(s.address) + '</small><small>' + esc(s.phone) + '</small></div></div>' +
+    '<div style="font-weight:700;font-size:15px;letter-spacing:.04em;text-transform:uppercase;margin-bottom:8px">' + (ex ? 'Exchange note' : 'Return note') + '</div>' +
+    '<div class="ib"><div><b>No. ' + esc(x.no) + '</b><br>' + niceDate(x.date) + ', ' + esc(x.time) + (x.by ? '<br>Served by ' + esc(x.by) : '') + (x.invNo ? '<br>Invoice ' + esc(x.invNo) : '') + '</div><div>' + esc(x.customer || 'Walk-in customer') + (x.phone ? '<br>' + esc(x.phone) : '') + '</div></div>' +
+    '<h4 style="margin:6px 0 2px">Item returned</h4>' + tbl(x.ret) + (ex ? '<h4 style="margin:10px 0 2px">New item given</h4>' + tbl(x.take) : '') +
+    '<div class="sum"><div><span>Returned value</span><span>' + money(rtRetAmt(x)) + '</span></div>' + (ex ? '<div><span>New items value</span><span>' + money(rtTakeAmt(x)) + '</span></div>' : '') +
+    '<div class="gt"><span>' + (n > 0 ? 'Customer pays' : n < 0 ? 'Refund to customer' : 'Balance') + '</span><span>' + money(Math.abs(n)) + '</span></div>' +
+    '<div><span>' + (cash < 0 ? 'Refunded' : 'Received') + ' (' + esc(x.method || '') + ')</span><span>' + money(Math.abs(cash)) + '</span></div></div>' +
+    (x.note ? '<div style="margin-top:8px">Reason: ' + esc(x.note) + '</div>' : '') +
+    (p80 ? '' : '<div class="sig"><span>Customer signature</span><span>Authorised signature</span></div>') + '</div>';
+}
+function previewReturn(id){
+  var x = getRt(id); if(!x) return;
+  previewRt = id;
+  var docs = (rco.copies === 'both' || rco.copies === 'customer' ? paperReturn(x, 'Customer copy') : '') + (rco.copies === 'both' || rco.copies === 'shop' ? paperReturn(x, 'Shop copy') : '');
+  modal('<h2>' + (x.type === 'exchange' ? 'Exchange ' : 'Return ') + esc(x.no) + '</h2><div class="pvbar">' +
+    '<label class="fld"><span>Copies</span><select data-rc="copies">' + [['both','Customer + shop copy'],['customer','Customer copy only'],['shop','Shop copy only']].map(function(o){ return '<option value="' + o[0] + '"' + (rco.copies === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></div>' +
+    '<div class="pvnote">Press Print. In the print window you can also choose Save as PDF.</div>' +
+    '<div class="pvbox print-area">' + docs + '</div><div class="foot">' + (isAdmin() ? '<button class="btn" data-a="editRt" data-id="' + x.id + '">Edit</button>' : '') + '<button class="btn pri" data-a="doPrint">Print / Save PDF</button><button class="btn" data-a="closeModal">Close</button></div>', true, 'rtslip');
+}
+
+/* ---------- cash and money report, other expenses ---------- */
+var EXP_CATS = ['Shop rent', 'Salary', 'Electricity / internet', 'Transport', 'Food / tea', 'Repair', 'Owner withdraw', 'Other'];
+function isCashM(m){ return !m || m === (state.settings.payments[0] || 'Cash'); }
+function cashCalc(from, to){
+  var o = {sold:0, bought:0, coll:0, adj:0, exp:0, due:0, byM:{}}, cm = state.settings.payments[0] || 'Cash';
+  function mm(k){ k = k || cm; return o.byM[k] || (o.byM[k] = {coll:0, adj:0, exp:0}); }
+  state.invoices.forEach(function(inv){ if(inv.date < from || inv.date > to) return; o.sold += inv.total; o.coll += inv.paid; o.due += Math.max(0, inv.total - inv.paid); mm(inv.method).coll += inv.paid; });
+  state.returns.forEach(function(x){ if(x.date < from || x.date > to) return; var c = rtCash(x); o.sold += rtGross(x); o.adj += c; mm(x.method).adj += c; });
+  state.purchases.forEach(function(u){ if(u.date < from || u.date > to || u.kind === 'opening') return; o.bought += u.qty * u.buy; });
+  state.expenses.forEach(function(e){ if(e.date < from || e.date > to) return; o.exp += e.amount; mm(e.method).exp += e.amount; });
+  return o;
+}
+function cashNow(){
+  var a = cashCalc('0000-00-00', '9999-12-31'), cash = +state.settings.openingCash || 0;
+  Object.keys(a.byM).forEach(function(k){ if(isCashM(k)){ var b = a.byM[k]; cash += b.coll + b.adj - b.exp; } });
+  return r2(cash - a.bought);
+}
+function rCash(){
+  var a = cashCalc(rp.from, rp.to), cm = state.settings.payments[0] || 'Cash', cashNet = 0, others = 0;
+  var net = a.coll + a.adj - a.bought - a.exp;
+  var list = state.expenses.filter(function(e){ return e.date >= rp.from && e.date <= rp.to; }).sort(function(x, y){ return (y.date + y.time).localeCompare(x.date + x.time); });
+  var methods = Object.keys(a.byM); if(methods.indexOf(cm) < 0) methods.unshift(cm);
+  return rpRange() +
+    '<div class="sumgrid"><div><small>Cash in hand now</small><b>' + money(cashNow()) + '</b></div><div><small>Money collected</small><b>' + money(a.coll) + '</b></div><div><small>Product bought (buy)</small><b>' + money(a.bought) + '</b></div><div><small>Other expenses</small><b>' + money(a.exp) + '</b></div></div>' +
+    '<div class="tblw"><table class="tbl"><thead><tr><th>Money report</th><th class="r">Amount</th></tr></thead><tbody>' +
+    '<tr><td>Product sold (sell, after discount and returns)</td><td class="r num">' + n2(a.sold) + '</td></tr>' +
+    '<tr><td>Money collected from customers<span class="sub">Due not collected: ' + n2(a.due) + '</span></td><td class="r num">' + n2(a.coll) + '</td></tr>' +
+    '<tr><td>Adjustment, return and exchange cash<span class="sub">Minus means money given back</span></td><td class="r num">' + n2(a.adj) + '</td></tr>' +
+    '<tr><td>Product bought (buy price)<span class="sub">Counted as paid in cash</span></td><td class="r num">− ' + n2(a.bought) + '</td></tr>' +
+    '<tr><td>Other expenses</td><td class="r num">− ' + n2(a.exp) + '</td></tr>' +
+    '</tbody><tfoot><tr><td>Money in or out in this period</td><td class="r num">' + n2(net) + '</td></tr><tr><td>Cash in hand now, all time (opening ' + n2(+state.settings.openingCash || 0) + ' included)</td><td class="r num">' + n2(cashNow()) + '</td></tr></tfoot></table></div>' +
+    '<h3 style="margin-top:14px">By payment method</h3><div class="tblw"><table class="tbl"><thead><tr><th>Method</th><th class="r">Collected</th><th class="r">Adjust</th><th class="r">Expenses</th><th class="r">Net</th></tr></thead><tbody>' +
+    methods.map(function(k){ var b = a.byM[k] || {coll:0, adj:0, exp:0}; return '<tr><td>' + esc(k) + (k === cm ? '<span class="sub">Counted as cash in hand</span>' : '') + '</td><td class="r num">' + n2(b.coll) + '</td><td class="r num">' + n2(b.adj) + '</td><td class="r num">' + n2(b.exp) + '</td><td class="r num">' + n2(b.coll + b.adj - b.exp) + '</td></tr>'; }).join('') +
+    '</tbody></table></div>' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 6px;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Other expenses</h3><button class="btn pri sm" data-a="expAdd">+ Add expense</button></div>' +
+    '<div class="tblw"><table class="tbl" style="min-width:440px"><thead><tr><th>Expense</th><th class="r">Amount</th><th></th></tr></thead><tbody>' +
+    (list.map(function(e){ return '<tr><td>' + esc(e.title || e.cat) + '<span class="sub">' + niceDate(e.date) + ' · ' + esc(e.cat) + ' · ' + esc(e.method || cm) + (e.note ? ' · ' + esc(e.note) : '') + '</span></td><td class="r num">' + n2(e.amount) + '</td><td class="r" style="white-space:nowrap"><button class="btn sm" data-a="expEdit" data-id="' + e.id + '">Edit</button> <button class="btn sm bad" data-a="expDel" data-id="' + e.id + '">Delete</button></td></tr>'; }).join('') || '<tr><td colspan="3" class="empty">No expense in this period. Use “Add expense” for rent, salary, tea, transport and so on.</td></tr>') +
+    '</tbody></table></div>';
+}
+function expOpen(id){
+  var e = id ? state.expenses.filter(function(x){ return x.id === id; })[0] : null, s = state.settings;
+  modal('<h2>' + (e ? 'Edit expense' : 'Add expense') + '</h2><form id="expform" data-id="' + (e ? e.id : '') + '"><div class="form">' +
+    '<label class="fld"><span>Date</span><input name="date" type="date" required value="' + (e ? e.date : todayStr()) + '"></label>' +
+    '<label class="fld"><span>Type</span><select name="cat">' + EXP_CATS.map(function(c){ return '<option' + (e && e.cat === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></label>' +
+    '<label class="fld wide"><span>What for (optional)</span><input name="title" value="' + esc(e ? e.title : '') + '" placeholder="e.g. December shop rent"></label>' +
+    '<label class="fld"><span>Amount (' + esc(s.currency) + ')</span><input name="amount" type="number" min="0.01" step="any" inputmode="decimal" required value="' + (e ? e.amount : '') + '"></label>' +
+    '<label class="fld"><span>Paid by</span><select name="method">' + s.payments.map(function(p){ return '<option' + (e && e.method === p ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></label>' +
+    '<label class="fld wide"><span>Note (optional)</span><input name="note" value="' + esc(e ? e.note : '') + '"></label></div>' +
+    '<div class="foot"><button type="button" class="btn" data-a="closeModal">Cancel</button><button class="btn pri" type="submit">Save</button></div></form>');
+}
+
 /* price check */
 function lkFind(q){
   q = String(q || '').trim().toLowerCase(); if(!q) return null;
@@ -1163,6 +1419,51 @@ var H = {
   xfOut: function(){ xfOpen('out', null); },
   xfIn: function(){ xfOpen('in', null); },
   xfTab: function(a){ xft = a.dataset.t; renderTransfers(); },
+  viewRt: function(a){ previewReturn(a.dataset.id); },
+  editRt: function(a){ if(isAdmin()) rtOpen(null, a.dataset.id); },
+  delRt: function(a){
+    if(!isAdmin()) return;
+    var x = getRt(a.dataset.id); if(!x) return;
+    var bad = rtShort(x, {ret:[], take:[]});
+    if(bad){ toast(bad.name + ' is already sold, so this cannot be deleted'); return; }
+    confirmBox('Delete <b>' + esc(x.no) + '</b>? The stock goes back the way it was before.', 'Delete', function(){
+      rtApply(x, -1); state.returns = state.returns.filter(function(t){ return t !== x; }); persist(); if(current === 'returns') fillReturns(); closeModal(); toast('Deleted. Stock updated');
+    });
+  },
+  rtNew: function(){ rtOpen('return'); },
+  expAdd: function(){ if(isAdmin()) expOpen(null); },
+  expEdit: function(a){ if(isAdmin()) expOpen(a.dataset.id); },
+  expDel: function(a){
+    if(!isAdmin()) return;
+    var e = state.expenses.filter(function(x){ return x.id === a.dataset.id; })[0]; if(!e) return;
+    confirmBox('Delete the expense <b>' + esc(e.title || e.cat) + '</b> (' + money(e.amount) + ')?', 'Delete', function(){ state.expenses = state.expenses.filter(function(x){ return x !== e; }); persist(); if(current === 'reports') fillReport(); toast('Expense deleted'); });
+  },
+  rtFromInv: function(a){ closeModal(); rtOpen('return', null, a.dataset.no); },
+  rtTab: function(a){ rtf = a.dataset.t; renderReturns(); },
+  rtType: function(a){ rt.type = a.dataset.t; if(rt.type === 'return') rt.take = []; renderRt(); },
+  rtLoadInv: function(){
+    var inv = rtFindInv(rt.invNo);
+    if(!inv){ toast('No invoice with this number'); return; }
+    rt.invNo = inv.no; if(!rt.customer) rt.customer = inv.customer || ''; if(!rt.phone) rt.phone = inv.phone || '';
+    renderRt();
+  },
+  rtAddInv: function(a){
+    var inv = getInv(rt.invNo); if(!inv) return;
+    var it = inv.items[+a.dataset.i], pr = getProd(it.pid);
+    if(rtAdd('ret', {pid:it.pid, code:pr ? pr.code : '', name:it.name}, it.price, it.buy || (pr ? pr.buy : 0), !!it.pid)) renderRt();
+  },
+  rtAddRet: function(){
+    var p = xfFindProduct($('#rtPickR').value);
+    if(!p){ toast('No product with this ID or name'); return; }
+    if(rtAdd('ret', {pid:p.id, code:p.code, name:p.name}, p.sell, p.buy, true)) renderRt();
+  },
+  rtAddTake: function(){
+    var p = xfFindProduct($('#rtPickT').value);
+    if(!p){ toast('No product with this ID or name'); return; }
+    if(rtAdd('take', {pid:p.id, code:p.code, name:p.name}, p.sell, p.buy, false)) renderRt();
+  },
+  rtRm: function(a){ rt[a.dataset.l].splice(+a.dataset.i, 1); renderRt(); },
+  rtSave: rtSave,
   viewTr: function(a){ previewTransfer(a.dataset.id); },
   editTr: function(a){ xfOpen(null, a.dataset.id); },
   delTr: function(a){
@@ -1190,13 +1491,13 @@ var H = {
   rpPrint: function(){
     var tb = $('#rbody table'); if(!tb) return;
     var html = tb.outerHTML.replace(/ class="tbl"/g, '').replace(/ class="click" data-a="dayDetail" data-d="[^"]*"/g, '').replace(/ class="click" data-a="invCostView" data-no="[^"]*"/g, '').replace(/ class="pill[^"]*"/g, ' style="font-weight:700"').replace(/ style="min-width:\d+px"/g, '');
-    var s = state.settings, title = ({daily:'Daily buy and sell report', profit:'Profit and cost report', stock:'Stock report', expiry:'Expiry report', short:'Shortage report'})[rp.tab];
-    var sub = (rp.tab === 'daily' || rp.tab === 'profit') ? niceDate(rp.from) + ' to ' + niceDate(rp.to) : niceDate(todayStr());
+    var s = state.settings, title = ({daily:'Daily buy and sell report', profit:'Profit and cost report', cash:'Cash and money report', stock:'Stock report', expiry:'Expiry report', short:'Shortage report'})[rp.tab];
+    var sub = (rp.tab === 'daily' || rp.tab === 'profit' || rp.tab === 'cash') ? niceDate(rp.from) + ' to ' + niceDate(rp.to) : niceDate(todayStr());
     modal('<h2>' + title + '</h2><div class="pvnote">This is the print preview. In the final software this report prints or saves as a PDF from here. This demo cannot open the print dialog.</div>' +
       '<div class="pvbox print-area"><div class="paper a4"><div class="ph">' + (s.logoOn ? '<img src="' + LOGO + '" alt="">' : '') + '<div><h3>' + esc(s.shopName) + '</h3><small>' + title + '</small><small>' + sub + '</small></div></div>' + html + '</div></div><div class="foot"><button class="btn pri" data-a="closeModal">Close</button></div>', true, 'rprint');
   },
   more: function(){
-    modal('<h2>More</h2><div class="nav">' + VIEWS.filter(function(v){ return ['packages','transfers','customers','reports','setup'].indexOf(v.id) > -1 && allowed(v.id); }).map(function(v){ return linkHTML(v, false, true); }).join('') + '</div>' +
+    modal('<h2>More</h2><div class="nav">' + VIEWS.filter(function(v){ return ['packages','transfers','returns','customers','reports','setup'].indexOf(v.id) > -1 && allowed(v.id); }).map(function(v){ return linkHTML(v, false, true); }).join('') + '</div>' +
       '<div class="mebox" style="margin-top:14px">' + meHTML() + '</div>');
   },
   logout: logout,
@@ -1295,7 +1596,7 @@ var H = {
   dayDetail: function(a){ dayModal(a.dataset.d); },
   rpCopy: function(){
     var lines = []; document.querySelectorAll('#rbody tr').forEach(function(tr){ var c = []; tr.querySelectorAll('th,td').forEach(function(x){ c.push(x.textContent.replace(/\s+/g,' ').trim()); }); if(c.length) lines.push(c.join(' | ')); });
-    var txt = state.settings.shopName + ' - ' + ({daily:'Daily buy and sell', profit:'Profit and cost', stock:'Stock', expiry:'Expiry', short:'Shortage'})[rp.tab] + ' report\n' + lines.join('\n');
+    var txt = state.settings.shopName + ' - ' + ({daily:'Daily buy and sell', profit:'Profit and cost', cash:'Cash and money', stock:'Stock', expiry:'Expiry', short:'Shortage'})[rp.tab] + ' report\n' + lines.join('\n');
     try{ navigator.clipboard.writeText(txt).then(function(){ toast('Report copied'); }, function(){ toast('Could not copy here'); }); }catch(e){ toast('Could not copy here'); }
   },
   leDel: function(a){
@@ -1338,7 +1639,7 @@ var H = {
   clearAll: function(){
     confirmBox('Delete all products, packages, customers and invoices? Settings and users stay. A backup is saved first.', 'Clear all', function(){
       takeSnap('Before clear');
-      state.products = []; state.invoices = []; state.customers = []; state.purchases = []; state.packages = []; state.transfers = []; state.demo = false; state.settings.nextNo = 1001; persist(); draft = newDraft(); route(); toast('All cleared. Add your first product.');
+      state.products = []; state.invoices = []; state.customers = []; state.purchases = []; state.packages = []; state.transfers = []; state.returns = []; state.expenses = []; state.demo = false; state.settings.nextNo = 1001; persist(); draft = newDraft(); route(); toast('All cleared. Add your first product.');
     });
   }
 };
@@ -1356,6 +1657,21 @@ document.addEventListener('input', function(e){
   else if(t.id==='sq'){ draft.q = t.value; renderPicker(); }
   else if(t.dataset.e){ ent[t.dataset.e] = t.value; entUpdate(); }
   else if(t.dataset.lk){ lkRender(t.value); }
+  else if(t.id==='rtq'){ rtq = t.value; fillReturns(); }
+  else if(t.dataset.rt && rt){
+    var rk = t.dataset.rt;
+    if(rk === 'invNo') rt.invNo = t.value;
+    else if(rk === 'date') rt.date = t.value;
+    else if(rk === 'customer') rt.customer = t.value;
+    else if(rk === 'phone') rt.phone = t.value;
+    else if(rk === 'note') rt.note = t.value;
+    else if(rk === 'method') rt.method = t.value;
+    else if(rk === 'cash') rt.cash = t.value === '' ? null : Math.max(0, parseFloat(t.value) || 0);
+    else if(rk === 'qty') rt[t.dataset.l][+t.dataset.i].qty = Math.max(0, Math.floor(parseFloat(t.value) || 0));
+    else if(rk === 'price') rt[t.dataset.l][+t.dataset.i].price = Math.max(0, parseFloat(t.value) || 0);
+    else if(rk === 'restock') rt.ret[+t.dataset.i].restock = !!t.checked;
+    var rte = $('#rtTot'); if(rte) rte.textContent = rtTotText();
+  }
   else if(t.dataset.tr && xf){
     var xk = t.dataset.tr;
     if(xk === 'party') xf.party = t.value;
@@ -1407,6 +1723,7 @@ document.addEventListener('change', function(e){
     if(k==='categories') state.products.forEach(function(p){ if(p.cat===old) p.cat = nv; });
     state.settings[k][i] = nv; persist(); toast('Saved');
   }
+  else if(t.dataset.rc){ rco[t.dataset.rc] = t.value; if(previewRt) previewReturn(previewRt); }
   else if(t.dataset.tc){ tco[t.dataset.tc] = t.dataset.tc === 'price' ? !!t.value : t.value; if(previewXf) previewTransfer(previewXf); }
   else if(t.dataset.pl){ var plk = t.dataset.pl; plo[plk] = t.type === 'checkbox' ? t.checked : t.value; plPreview(); }
   else if(t.dataset.p){ state.settings[t.dataset.p] = t.value; persist(); if(previewNo) previewInvoice(previewNo); }
@@ -1427,6 +1744,16 @@ document.addEventListener('submit', function(e){
     var u = state.users.filter(function(x){ return x.user.toLowerCase() === un && x.pass === hsh(pw); })[0];
     if(!u){ $('#lerr').textContent = 'Wrong username or password.'; return; }
     me = u; sset(SESSKEY, u.id); draft = newDraft(); enter(); return;
+  }
+  if(f.id==='expform'){
+    e.preventDefault();
+    if(!isAdmin()) return;
+    var fx = new FormData(f), eid = f.dataset.id, amt = parseFloat(fx.get('amount')) || 0;
+    if(!(amt > 0)){ toast('Enter the amount'); return; }
+    var old = eid ? state.expenses.filter(function(x){ return x.id === eid; })[0] : null;
+    var rec = {id:old ? old.id : nextId('e', state.expenses), date:String(fx.get('date') || todayStr()), time:old ? old.time : nowTime(), cat:String(fx.get('cat') || 'Other'), title:String(fx.get('title') || '').trim(), amount:amt, method:String(fx.get('method') || ''), note:String(fx.get('note') || '').trim(), by:old ? old.by : me.name};
+    if(old) state.expenses[state.expenses.indexOf(old)] = rec; else state.expenses.push(rec);
+    persist(); closeModal(); if(current === 'reports') fillReport(); toast('Expense saved'); return;
   }
   if(f.id==='lform2'){
     e.preventDefault();
